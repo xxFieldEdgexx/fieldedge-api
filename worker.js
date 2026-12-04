@@ -48,7 +48,36 @@ export default {
         }, 503);
       }
     }
-return respond({ error: "Route not found" }, 404);
+
+    if (url.pathname === "/api/status") {
+      try {
+        const stats = await env.DB.prepare(`
+          SELECT
+            (SELECT COUNT(*) FROM teams) AS teams,
+            (SELECT COUNT(*) FROM games) AS games,
+            (SELECT COUNT(*) FROM players) AS players,
+            (SELECT COUNT(*) FROM automation_agents) AS agents,
+            (SELECT COUNT(*) FROM automation_logs) AS logs,
+            (SELECT COUNT(*) FROM data_sources) AS sources,
+            (SELECT COUNT(*) FROM predictions) AS predictions
+        `).first();
+
+        return respond({
+          application: "FieldEdge Analytics",
+          status: "online",
+          database: "connected",
+          ...stats,
+          timestamp: new Date().toISOString()
+        });
+      } catch (error) {
+        console.error(error);
+        return respond({
+          status: "error",
+          message: "Database query failed"
+        }, 503);
+      }
+    }
+
     return respond({ error: "Route not found" }, 404);
   }
 };
