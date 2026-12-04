@@ -48,7 +48,7 @@ export default {
         }, 503);
       }
     }
-
+return respond({ error: "Route not found" }, 404);
     return respond({ error: "Route not found" }, 404);
   }
 };
