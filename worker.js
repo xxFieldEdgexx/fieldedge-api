@@ -1,3 +1,4 @@
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -20,7 +21,7 @@ export default {
     if (url.pathname === "/") {
       return respond({
         application: "FieldEdge Analytics",
-        version: "4.0",
+        version: "4.1",
         sport: "NFL",
         api: "online"
       });
@@ -40,7 +41,7 @@ export default {
           timestamp: new Date().toISOString()
         });
       } catch (error) {
-        console.error("Database connection failed", error);
+        console.error(error);
 
         return respond({
           status: "error",
@@ -64,6 +65,7 @@ export default {
 
         return respond({
           application: "FieldEdge Analytics",
+          version: "4.1",
           status: "online",
           database: "connected",
           ...stats,
@@ -71,6 +73,7 @@ export default {
         });
       } catch (error) {
         console.error(error);
+
         return respond({
           status: "error",
           message: "Database query failed"
@@ -79,5 +82,68 @@ export default {
     }
 
     return respond({ error: "Route not found" }, 404);
+  },
+
+  async scheduled(controller, env, ctx) {
+    const startedAt = new Date().toISOString();
+
+    try {
+      const result = await env.DB
+        .prepare("SELECT 1 AS connected")
+        .first();
+
+      if (result?.connected !== 1) {
+        throw new Error("Database health check failed");
+      }
+
+      await env.DB.prepare(`
+        INSERT INTO automation_logs (
+          agent_id,
+          status,
+          message,
+          records_processed,
+          started_at,
+          finished_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).bind(
+        "supervisor",
+        "success",
+        "Scheduled supervisor heartbeat: database verified",
+        0,
+        startedAt,
+        new Date().toISOString()
+      ).run();
+
+      console.log("FieldEdge supervisor heartbeat successful");
+
+    } catch (error) {
+      console.error("Scheduled execution failed", error);
+
+      try {
+        await env.DB.prepare(`
+          INSERT INTO automation_logs (
+            agent_id,
+            status,
+            message,
+            records_processed,
+            started_at,
+            finished_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).bind(
+          "supervisor",
+          "error",
+          "Scheduled health check failed",
+          0,
+          startedAt,
+          new Date().toISOString()
+        ).run();
+      } catch (logError) {
+        console.error("Unable to save error log", logError);
+      }
+
+      throw error;
+    }
   }
 };
