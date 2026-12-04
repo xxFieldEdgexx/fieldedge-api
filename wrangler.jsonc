@@ -1,0 +1,16 @@
+{
+  "name": "fieldedge-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "field-intelligence",
+      "database_id": "9d5f9cf1-d5b8-49b5-86f9-072bdd36f3f8"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
