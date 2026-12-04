@@ -1,133 +1,20 @@
 
-async function runDataRobot(env) {
-  const started = new Date().toISOString();
-
-  try {
-    const stats = await env.DB.prepare(`
-      SELECT
-        (SELECT COUNT(*) FROM teams) AS teams,
-        (SELECT COUNT(*) FROM games) AS games,
-        (SELECT COUNT(*) FROM players) AS players,
-        (SELECT COUNT(*) FROM data_sources) AS sources
-    `).first();
-
-    await env.DB.prepare(`
-      INSERT INTO automation_logs
-      (agent_id, status, message,
-       records_processed, started_at, finished_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(
-      "data",
-      "success",
-      "Database readiness check: " + JSON.stringify(stats),
-      0,
-      started,
-      new Date().toISOString()
-    ).run();
-
-    return stats;
-
-  } catch (error) {
-    console.error("Data Robot failed", error);
-
-    await env.DB.prepare(`
-      INSERT INTO automation_logs
-      (agent_id, status, message,
-       records_processed, started_at, finished_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(
-      "data",
-      "error",
-      "Database readiness check failed",
-      0,
-      started,
-      new Date().toISOString()
-    ).run();
-
-    throw error;
+{
+  "name": "fieldedge-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "field-intelligence",
+      "database_id": "9d5f9cf1-d5b8-49b5-86f9-072bdd36f3f8"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    "crons": ["*/15 * * * *"]
   }
 }
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-
-    const headers = {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store"
-    };
-
-    const respond = (data, status = 200) =>
-      new Response(JSON.stringify(data, null, 2), {
-        status,
-        headers
-      });
-
-    if (request.method !== "GET") {
-      return respond({
-        error: "Method not allowed"
-      }, 405);
-    }
-
-    if (url.pathname === "/") {
-      return respond({
-        application: "FieldEdge Analytics",
-        version: "4.1",
-        sport: "NFL",
-        api: "online"
-      });
-    }
-
-    try {
-      if (url.pathname === "/api/health") {
-        const result = await env.DB
-          .prepare("SELECT 1 AS connected")
-          .first();
-
-        return respond({
-          application: "FieldEdge Analytics",
-          database: "connected",
-          status: "healthy",
-          verified: result.connected === 1,
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      if (url.pathname === "/api/status") {
-        const stats = await env.DB.prepare(`
-          SELECT
-            (SELECT COUNT(*) FROM teams) AS teams,
-            (SELECT COUNT(*) FROM games) AS games,
-            (SELECT COUNT(*) FROM players) AS players,
-            (SELECT COUNT(*) FROM predictions) AS predictions,
-            (SELECT COUNT(*) FROM automation_agents) AS agents,
-            (SELECT COUNT(*) FROM automation_logs) AS logs,
-            (SELECT COUNT(*) FROM data_sources) AS sources
-        `).first();
-
-        return respond({
-          application: "FieldEdge Analytics",
-          sport: "NFL",
-          database: stats,
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      return respond({
-        error: "Route not found"
-      }, 404);
-
-    } catch (error) {
-      console.error("FieldEdge API error", error);
-
-      return respond({
-        status: "error",
-        message: "Database request failed"
-      }, 503);
-    }
-  },
-
-  async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runDataRobot(env));
-  }
-};
