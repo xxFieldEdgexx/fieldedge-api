@@ -116,7 +116,7 @@ export default {
       ).run();
 
       console.log("FieldEdge supervisor heartbeat successful");
-
+await importNFLGames(env);
     } catch (error) {
       console.error("Scheduled execution failed", error);
 
@@ -147,3 +147,83 @@ export default {
     }
   }
 };
+async function importNFLGames(env) {
+  const startedAt = new Date().toISOString();
+
+  try {
+    const source = await env.DB.prepare(`
+      SELECT source_url, last_success_at
+      FROM data_sources
+      WHERE source_id = 3
+    `).first();
+
+    if (!source?.source_url) {
+      throw new Error("NFL data source missing");
+    }
+
+    if (
+      source.last_success_at &&
+      Date.now() - Date.parse(source.last_success_at)
+      < 3600000
+    ) {
+      return;
+    }
+
+    const response = await fetch(source.source_url);
+
+    if (!response.ok) {
+      throw new Error("NFL feed HTTP " + response.status);
+    }
+
+    const csv = await response.text();
+
+    const columns = csv.split(/\r?\n/)[0].split(",");
+
+    const required = [
+      "game_id",
+      "season",
+      "week",
+      "gameday",
+      "gametime",
+      "home_team",
+      "away_team",
+      "home_score",
+      "away_score"
+    ];
+
+    if (!required.every(c => columns.includes(c))) {
+      throw new Error("Unexpected NFL data format");
+    }
+
+    await env.DB.prepare(`
+      INSERT INTO automation_logs
+      (agent_id, status, message,
+       records_processed, started_at, finished_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(
+      "data",
+      "success",
+      "NFL feed downloaded and schema verified",
+      0,
+      startedAt,
+      new Date().toISOString()
+    ).run();
+
+  } catch (error) {
+    await env.DB.prepare(`
+      INSERT INTO automation_logs
+      (agent_id, status, message,
+       records_processed, started_at, finished_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(
+      "data",
+      "error",
+      String(error.message).slice(0, 500),
+      0,
+      startedAt,
+      new Date().toISOString()
+    ).run();
+
+    throw error;
+  }
+}
